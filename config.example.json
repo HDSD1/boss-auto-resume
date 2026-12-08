@@ -1,0 +1,7 @@
+{
+  "docx_path": "D:\\path\\to\\your\\resume.docx",
+  "pdf_path": "D:\\path\\to\\your\\resume.pdf",
+  "upload_filename": "resume.pdf",
+  "host": "127.0.0.1",
+  "port": 5000
+}

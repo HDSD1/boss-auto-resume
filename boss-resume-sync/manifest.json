@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "Boss直聘简历自动同步",
+  "version": "1.1.0",
+  "description": "通过本地服务拉取最新 PDF，自动删除 Boss 直聘同名附件简历并重新上传",
+  "host_permissions": [
+    "http://127.0.0.1:5000/*",
+    "https://www.zhipin.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://www.zhipin.com/web/geek/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
