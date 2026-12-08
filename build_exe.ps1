@@ -1,5 +1,6 @@
 ﻿# One-click build script for Windows standalone BossResumeSync.exe + Release ZIP
 $ErrorActionPreference = "Stop"
+$ProgressPreference = "SilentlyContinue"
 
 Write-Host "==> 1. Checking PyInstaller..." -ForegroundColor Cyan
 python -c "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('PyInstaller') else 1)"
