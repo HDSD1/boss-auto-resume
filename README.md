@@ -1,37 +1,62 @@
-# Boss 直聘简历自动同步（Windows 免 Python 打包版）
+# Boss 直聘简历自动同步助手（Windows 免安装版）
 
-面向**没有安装 Python、不想折腾环境**的 Windows 同学：保留完整的 **Word / WPS 保存 `.docx` 自动无损转 `.pdf` + Boss 直聘一键删旧并上传** 能力，双击 `BossResumeSync.exe` 即可使用。
+写完 / 微改完 Word 简历，还要手动导出 PDF、去 Boss 直聘删旧简历、再重新上传？  
+装上这个小工具后，**以后改完 Word 按 `Ctrl+S` 保存，切到 Boss 直聘点一下按钮，3 秒自动完成「转 PDF → 删同名旧简历 → 上传新版 → 确认添加」**。
 
-## 最终用户使用步骤（无需安装 Python）
-
-1. **下载并解压发布包** `BossResumeSync-Windows.zip`（内含 `BossResumeSync.exe` 和 `boss-resume-sync` 文件夹）。
-2. **启动本地服务**：直接双击 **`BossResumeSync.exe`**，保持窗口在后台开着即可（首次启动若 Windows SmartScreen 提示，点「更多信息 → 仍要运行」）。
-3. **加载浏览器插件**：
-   - 打开 Chrome 地址栏输入 `chrome://extensions/`（Edge 输入 `edge://extensions/`）回车；
-   - 打开右上角 **开发者模式**；
-   - 点击 **加载已解压的扩展程序**，选中解压目录里的 **`boss-resume-sync`** 文件夹。
-4. **选择简历文件**：
-   - 点击浏览器右上角插件图标（`B`），点 **「浏览选择」**，在弹出的窗口里选中你的 `.docx` 简历；
-   - 同文件夹下有多份简历（如开发、算法）时，可直接点击顶部标签一键切换。
-5. **日常使用**：
-   - 在 Word / WPS 里微改简历按 `Ctrl+S` 保存（后台自动静默更新 PDF）；
-   - 打开 Boss 直聘个人简历页（`https://www.zhipin.com/web/geek/resume`），点击右下角 **「同步最新简历」** 即可自动删除同名旧附件、上传最新版并自动点击「确定添加」。
+> **零基础可用**：不需要懂代码，不需要安装 Python，支持 Microsoft Word 和 WPS。
 
 ---
 
-## 开发者如何打包分发包
+## 第一次使用：4 步搞定（约 2 分钟）
 
-### 方式一：本地一键打包（Windows）
+### 第 1 步：下载并解压
 
-```powershell
-pip install -r requirements.txt pyinstaller
-.\build_exe.ps1
-```
+1. 打开本仓库右侧的 **[Releases](https://github.com/HDSD1/boss-auto-resume/releases)** 页面（注意：**不要**点绿色的 `Code -> Download ZIP`）。
+2. 下载最新版本的 **`BossResumeSync-Windows.zip`**，右键解压到一个固定文件夹（比如 `D:\BossResumeSync`，之后不要随意删除这个文件夹）。
 
-打包完成后，可直接把 `dist\BossResumeSync-Windows.zip` 发给同学使用。
+### 第 2 步：启动后台小工具
 
-### 方式二：GitHub Actions 自动打包
+双击解压出来的 **`BossResumeSync.exe`**。
+- 弹出黑色窗口并提示 `本地服务已启动` 就成功了，**最小化放在后台即可，不要关掉**。
+- 如果 Windows 弹出蓝色安全提示「Windows 已保护你的电脑」，点击 **更多信息 → 仍要运行**（开源小工具未购买商业签名，属于正常现象）。
 
-本分支已内置 `.github/workflows/build-exe.yml`：
-- 在 GitHub 仓库的 **Actions → Build Windows EXE Release** 手动点击 **Run workflow**，即可云端生成 `BossResumeSync-Windows.zip` 下载包；
-- 或推送版本标签（如 `git tag v1.0.0 && git push origin v1.0.0`），自动创建 GitHub Release 并附带压缩包。
+### 第 3 步：安装浏览器插件（只需做这一次）
+
+1. 打开 Chrome 浏览器，在顶部地址栏输入 `chrome://extensions/` 回车（Edge 浏览器输入 `edge://extensions/`）。
+2. 打开右上角的 **开发者模式** 开关。
+3. 点击左上角 **加载已解压的扩展程序**，选中解压目录里面的 **`boss-resume-sync`** 文件夹。
+   > **怎么确认没选错文件夹？** 点进去能直接看到 `manifest.json` 文件的那一层就是对的。
+
+### 第 4 步：绑定你的 Word 简历
+
+1. 点击浏览器右上角的拼图图标，找到并点击 **「Boss直聘简历自动同步」**（默认是一个灰底的 **`B`** 图标）。
+2. 点击弹窗里的 **「浏览选择」**，在弹出的窗口里选中你本地的 `.docx` 简历文件。
+3. 如果同一个文件夹里有多份简历（比如「开发」「算法」），弹窗顶部会自动列出来，以后点一下标签就能秒切。
+
+---
+
+## 日常怎么用？（只需要 2 步）
+
+1. 在 Word / WPS 里修改简历，按 **`Ctrl+S`** 保存（后台会自动静默转成最新 PDF）。
+2. 打开 Boss 直聘个人简历页（`https://www.zhipin.com/web/geek/resume`），点击网页右下角的青色按钮 **「同步最新简历」**，等几秒即可完成自动替换。
+
+---
+
+## 常见问题
+
+- **Q：为什么浏览器右上角的 `B` 图标是灰色的？**  
+  正常现象，Chrome 会给没有自定义图标的扩展显示默认灰底字母图标，不影响使用。直接点它就能打开配置弹窗。
+- **Q：提示上传失败，或右侧附件已经满 `3/3`？**  
+  Boss 直聘最多只允许保留 3 份附件简历。如果你是**第一次上传某个新名字的简历**且右侧已满 3 份，先手动删掉 1 份不用的旧简历留出空位；之后同名更新都会自动删旧再传。
+- **Q：Boss 直聘网页打不开或自动跳回上一页？**  
+  请确认没有在 Boss 直聘页面打开 `F12` 开发者工具（Boss 直聘有反调试检测），关掉 `F12` 后新开标签页访问 `https://www.zhipin.com/web/geek/resume` 即可。
+- **Q：我用的是 macOS，或者不想运行 `.exe` 怎么办？**  
+  可以切换到本仓库的 **`pure-extension`** 分支，里面提供零后端、Win/Mac 通用的纯浏览器插件版（直接绑定本地 `.pdf` 或 `.docx` 一键同步）。
+
+---
+
+## 开发者说明（自己改代码 / 重新打包）
+
+- `main` 分支：Python 源码开发版（`pip install -r requirements.txt` 后运行 `python server.py`）。
+- `exe-release` 分支：Windows `.exe` 打包分支，运行 `.\build_exe.ps1` 即可本地生成 `dist\BossResumeSync-Windows.zip`；推送 `v*` 标签会自动通过 GitHub Actions 发布新版本。
+- `pure-extension` 分支：免 Python 纯浏览器插件版。
