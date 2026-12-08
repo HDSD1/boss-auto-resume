@@ -1,23 +1,17 @@
 {
   "manifest_version": 3,
-  "name": "Boss直聘简历自动同步",
-  "version": "1.3.0",
-  "description": "通过本地服务拉取最新 PDF，自动删除 Boss 直聘同名附件简历并重新上传",
-  "action": {
-    "default_title": "Boss直聘简历同步设置",
-    "default_popup": "popup.html"
-  },
+  "name": "Boss直聘简历自动同步（免Python纯插件版）",
+  "version": "2.0.0",
+  "description": "零依赖纯浏览器插件：绑定本地 PDF/DOCX 简历，一键自动删除 Boss 直聘同名旧附件并上传最新文件",
   "permissions": [
-    "storage",
-    "tabs",
-    "alarms"
+    "tabs"
   ],
   "host_permissions": [
-    "http://127.0.0.1:5000/*",
     "https://www.zhipin.com/*"
   ],
-  "background": {
-    "service_worker": "background.js"
+  "action": {
+    "default_title": "Boss直聘简历自动同步",
+    "default_popup": "popup.html"
   },
   "content_scripts": [
     {

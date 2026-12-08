@@ -1,66 +1,31 @@
-# Boss 直聘简历自动同步
+# Boss 直聘简历自动同步（免 Python 纯插件版）
 
-自动监听本地 Word/WPS 简历（`.docx`）保存事件并静默转为 PDF，通过 Chrome MV3 插件在 Boss 直聘个人简历页一键完成「先拉取校验 → 删除同名旧附件 → 上传新版 PDF」。
+面向**不懂代码、未安装 Python** 的同学设计的零依赖版本：只需一个 Chrome / Edge 浏览器插件，支持 Windows 和 macOS。
 
-## 项目结构
+> 如果你需要「修改 `.docx` 时后台自动用 Word/WPS 静默转 `.pdf`」，请切换到 `main` 分支使用 Python 辅助服务版。
 
-```text
-boss-explore/
-├── config.json              # 本地路径与上传文件名配置
-├── requirements.txt         # Python 依赖
-├── server.py                # 本地监听、转换与 HTTP 服务
-└── boss-resume-sync/        # Chrome MV3 插件目录
-    ├── manifest.json
-    ├── background.js        # Service Worker，负责请求本地服务避开混合内容拦截
-    └── content.js           # 注入悬浮按钮，执行删旧与上传
-```
+## 核心特点
 
-## 相对初版方案的改进
+- **零环境依赖**：无需安装 Python、无需开黑框终端。
+- **绑定一次，长期一键同步**：基于浏览器 File System Access API 绑定本地 `.pdf` / `.docx` 简历文件，以后在本地改完保存，去 Boss 直聘点一下 **「同步最新简历」** 即可自动删除同名旧附件、上传最新版并自动点击「确定添加」。
+- **多简历一键切换**：可同时绑定「开发」「算法」等多份简历，在网页右下角或插件弹窗里一键切换。
 
-1. **避免 HTTPS → HTTP 拦截**：由 `background.js`（MV3 Service Worker）拉取 `http://127.0.0.1:5000/latest-resume` 再传给 `content.js`，绕过现代 Chrome 的 Mixed Content / Private Network Access 限制。
-2. **先拉取、再删旧**：只有成功拿到本地最新 PDF 后才会删除 Boss 直聘上的旧简历，避免本地服务未启动时误删已有简历。
-3. **独立 COM 实例 + 原子替换**：使用 `win32com.client.DispatchEx` 启动独立 Word/WPS 进程（不会误关你正在编辑的文档），先写临时 PDF 再 `os.replace` 替换。
-4. **兼容原子保存与防抖**：同时监听 `on_modified` / `on_created` / `on_moved`，过滤 `~$` 临时文件，并等待文件锁释放。
-5. **单一配置源**：只需修改 `config.json`，插件自动读取服务端返回的 `X-Resume-Filename`，无需两处硬编码。
-6. **SPA 路由适配**：监听 `/web/geek/*` 下的路由变化与页面渲染时机，确保悬浮按钮稳定出现。
+## 3 步安装与使用
 
-## 安装与使用
+### 1. 下载插件
 
-### 1. 安装 Python 依赖（Windows）
+点击 GitHub 页面右上角绿色 **Code → Download ZIP** 下载并解压（确保切到了 `pure-extension` 分支）。
 
-```powershell
-pip install -r requirements.txt
-```
+### 2. 加载到浏览器（Chrome / Edge）
 
-### 2. 修改配置
+1. 打开浏览器地址栏输入 `chrome://extensions/`（Edge 输入 `edge://extensions/`）回车。
+2. 打开 **开发者模式** 开关。
+3. 点击 **加载已解压的扩展程序**，选中解压目录里的 **`boss-resume-sync`** 文件夹。
 
-编辑 `config.json`，填入你本地简历的实际路径与希望上传的文件名：
+### 3. 绑定简历并同步
 
-```json
-{
-  "docx_path": "D:\\Resume\\我的简历.docx",
-  "pdf_path": "D:\\Resume\\我的简历.pdf",
-  "upload_filename": "我的简历.pdf",
-  "host": "127.0.0.1",
-  "port": 5000
-}
-```
+1. 打开 Boss 直聘个人简历页：`https://www.zhipin.com/web/geek/resume`。
+2. 点击网页右下角的 **「绑定简历」**，选择你本地的 `.pdf` 或 `.docx` 简历文件（Boss 直聘原生支持 PDF 和 DOCX）。
+3. 以后每次修改保存本地简历后，直接点击右下角 **「同步最新简历」** 即可完成自动替换。
 
-### 3. 启动本地服务
-
-```powershell
-python server.py
-```
-
-启动后可访问 `http://127.0.0.1:5000/health` 检查状态；也可以 `POST http://127.0.0.1:5000/convert` 手动触发一次转换。
-
-### 4. 加载 Chrome 插件
-
-1. 打开 Chrome 访问 `chrome://extensions/`
-2. 开启右上角 **开发者模式**
-3. 点击 **加载已解压的扩展程序**，选择 `boss-resume-sync` 文件夹
-4. 打开 Boss 直聘个人简历页（`https://www.zhipin.com/web/geek/resume`），点击右下角 **同步最新简历** 即可。
-
-## 页面改版适配
-
-如果 Boss 直聘前端改版导致提示未找到删除按钮、弹窗确认按钮或上传控件，按 `F12` 检查对应元素，修改 `boss-resume-sync/content.js` 顶部的 `SELECTORS` 常量后在 `chrome://extensions/` 点击刷新插件即可。
+> 注：浏览器重启后首次读取本地文件时，Chrome 会弹出一次「允许此网站查看文件」确认框，点「查看文件 / 允许」即可继续。
