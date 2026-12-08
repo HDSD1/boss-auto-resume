@@ -246,8 +246,9 @@
 
   function findPreviewConfirmButton(dialog) {
     if (!dialog) return null;
-    const candidates = Array.from(dialog.querySelectorAll("button, a, .btn, span, div"));
     const acceptTexts = [
+      "确定添加",
+      "确认添加",
       "确认上传",
       "确定上传",
       "确认保存",
@@ -259,19 +260,21 @@
       "保存",
       "完成",
     ];
-    return (
-      candidates.find((el) => {
-        if (!isVisible(el) || el.disabled || el.classList.contains("disabled")) return false;
-        if (el.children.length > 1) return false;
-        const text = (el.innerText || "").trim();
-        return acceptTexts.includes(text);
-      }) || null
-    );
+    const candidates = Array.from(dialog.querySelectorAll("button, a, .btn, span, div"));
+    // 优先选最内层（没有子元素或子元素最少）且文案精确匹配的节点
+    const matched = candidates.filter((el) => {
+      if (el.disabled || el.classList.contains("disabled")) return false;
+      const text = (el.textContent || "").trim();
+      return acceptTexts.includes(text);
+    });
+    if (matched.length === 0) return null;
+    matched.sort((a, b) => a.children.length - b.children.length);
+    return matched[0];
   }
 
   function reportSyncFailureTrace(trace) {
     try {
-      chrome.runtime.sendMessage({ action: "REPORT_DEBUG_DOM", payload: trace }, () => {});
+      chrome.runtime.sendMessage({ action: "REPORT_DEBUG_DOM", payload: trace }, () => { });
     } catch (_err) {
       // ignore
     }
@@ -321,41 +324,24 @@
     fileInput.dispatchEvent(new Event("input", { bubbles: true }));
     fileInput.dispatchEvent(new Event("change", { bubbles: true }));
 
-    // 等待预览弹窗出现并完成上传
-    const previewDialog = await waitFor(
-      () => {
-        const el = document.querySelector(SELECTORS.previewDialog);
-        return el && isVisible(el) ? el : null;
-      },
-      5000,
-      150
-    );
+    // 等待预览弹窗进入「附件确认」状态并出现「确定添加」按钮（不依赖 isVisible，兼容隐藏弹窗）
+    if (btn) btn.textContent = "等待上传完成...";
+    const confirmBtn = await waitFor(() => {
+      const currentDialog = document.querySelector(SELECTORS.previewDialog);
+      if (!currentDialog) return null;
+      trace.previewDialogDetected = true;
 
-    trace.previewDialogDetected = Boolean(previewDialog);
-
-    if (previewDialog) {
-      if (btn) btn.textContent = "等待上传完成...";
-
-      // 等待「正在上传中」结束，若出现确认按钮则自动点击
-      const confirmBtn = await waitFor(() => {
-        const currentDialog = document.querySelector(SELECTORS.previewDialog);
-        if (!currentDialog || !isVisible(currentDialog)) {
-          return "CLOSED";
-        }
-        const loading = currentDialog.querySelector(".zp-attachment-preview__loading");
-        const isUploading =
-          (loading && isVisible(loading)) || (currentDialog.innerText || "").includes("正在上传中");
-        if (isUploading) return null;
+      const text = currentDialog.textContent || "";
+      if (text.includes("正在上传中")) return null;
 
         return findPreviewConfirmButton(currentDialog);
       }, 20000, 250);
 
-      if (confirmBtn && confirmBtn !== "CLOSED") {
-        trace.confirmBtnText = (confirmBtn.innerText || "").trim();
-        confirmBtn.click();
-      } else {
-        trace.confirmBtnText = confirmBtn || "NOT_FOUND";
-      }
+    if (confirmBtn) {
+      trace.confirmBtnText = (confirmBtn.textContent || "").trim();
+      confirmBtn.click();
+    } else {
+      trace.confirmBtnText = "NOT_FOUND";
     }
 
     // 确认新简历出现在右侧附件列表

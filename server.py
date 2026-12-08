@@ -44,9 +44,19 @@ def load_config():
 
 
 CONFIG = load_config()
-DOCX_PATH = CONFIG["docx_path"]
-PDF_PATH = CONFIG["pdf_path"]
-UPLOAD_FILENAME = CONFIG["upload_filename"]
+_config_lock = threading.Lock()
+
+
+def get_config():
+    """每次按需热加载 config.json，修改简历路径后无需重启服务。"""
+    global CONFIG
+    with _config_lock:
+        try:
+            CONFIG = load_config()
+        except Exception as e:
+            print(f"[{time.strftime('%H:%M:%S')}] 读取 config.json 失败，继续使用上一次配置: {e}")
+        return dict(CONFIG)
+
 
 app = Flask(__name__)
 CORS(app, expose_headers=["X-Resume-Filename"])
@@ -137,8 +147,7 @@ def convert_to_pdf(docx_path, pdf_path):
 class ResumeHandler(FileSystemEventHandler):
     """兼容 Word/WPS 的直接修改与「临时文件+重命名」原子保存方式，并做防抖处理。"""
 
-    def __init__(self, target_path, debounce_seconds=1.2):
-        self.target_path = os.path.normcase(os.path.abspath(target_path))
+    def __init__(self, debounce_seconds=1.2):
         self.debounce_seconds = debounce_seconds
         self._timer = None
         self._timer_lock = threading.Lock()
@@ -149,14 +158,19 @@ class ResumeHandler(FileSystemEventHandler):
         name = os.path.basename(path)
         if name.startswith("~$"):
             return False
-        return os.path.normcase(os.path.abspath(path)) == self.target_path
+        cfg = get_config()
+        target = os.path.normcase(os.path.abspath(cfg["docx_path"]))
+        return os.path.normcase(os.path.abspath(path)) == target
 
     def _schedule_convert(self):
+        cfg = get_config()
+        docx_path = cfg["docx_path"]
+        pdf_path = cfg["pdf_path"]
         with self._timer_lock:
             if self._timer is not None:
                 self._timer.cancel()
             self._timer = threading.Timer(
-                self.debounce_seconds, convert_to_pdf, args=(DOCX_PATH, PDF_PATH)
+                self.debounce_seconds, convert_to_pdf, args=(docx_path, pdf_path)
             )
             self._timer.daemon = True
             self._timer.start()
@@ -174,37 +188,57 @@ class ResumeHandler(FileSystemEventHandler):
             self._schedule_convert()
 
 
+def ensure_latest_pdf(cfg):
+    docx_path = cfg["docx_path"]
+    pdf_path = cfg["pdf_path"]
+    if not os.path.exists(docx_path):
+        return os.path.exists(pdf_path)
+    need_convert = (
+        not os.path.exists(pdf_path)
+        or os.path.getmtime(docx_path) > os.path.getmtime(pdf_path)
+    )
+    if need_convert:
+        return convert_to_pdf(docx_path, pdf_path)
+    return True
+
+
 @app.route("/health", methods=["GET"])
 def health():
-    pdf_exists = os.path.exists(PDF_PATH)
+    cfg = get_config()
+    pdf_exists = os.path.exists(cfg["pdf_path"])
     return jsonify(
         {
             "status": "ok",
-            "docx_path": DOCX_PATH,
-            "docx_exists": os.path.exists(DOCX_PATH),
-            "pdf_path": PDF_PATH,
+            "docx_path": cfg["docx_path"],
+            "docx_exists": os.path.exists(cfg["docx_path"]),
+            "pdf_path": cfg["pdf_path"],
             "pdf_exists": pdf_exists,
-            "filename": UPLOAD_FILENAME,
-            "pdf_mtime": os.path.getmtime(PDF_PATH) if pdf_exists else None,
+            "filename": cfg["upload_filename"],
+            "pdf_mtime": os.path.getmtime(cfg["pdf_path"]) if pdf_exists else None,
         }
     )
 
 
 @app.route("/convert", methods=["POST"])
 def manual_convert():
-    ok = convert_to_pdf(DOCX_PATH, PDF_PATH)
+    cfg = get_config()
+    ok = convert_to_pdf(cfg["docx_path"], cfg["pdf_path"])
     if not ok:
         return jsonify({"error": "转换失败，请查看服务端控制台日志"}), 500
-    return jsonify({"status": "ok", "pdf_path": PDF_PATH})
+    return jsonify({"status": "ok", "pdf_path": cfg["pdf_path"]})
 
 
 @app.route("/latest-resume", methods=["GET"])
 def get_resume():
-    if not os.path.exists(PDF_PATH):
-        return jsonify({"error": f"PDF 不存在: {PDF_PATH}"}), 404
+    cfg = get_config()
+    ensure_latest_pdf(cfg)
 
-    resp = make_response(send_file(PDF_PATH, mimetype="application/pdf"))
-    resp.headers["X-Resume-Filename"] = quote(UPLOAD_FILENAME)
+    pdf_path = cfg["pdf_path"]
+    if not os.path.exists(pdf_path):
+        return jsonify({"error": f"PDF 不存在: {pdf_path}"}), 404
+
+    resp = make_response(send_file(pdf_path, mimetype="application/pdf"))
+    resp.headers["X-Resume-Filename"] = quote(cfg["upload_filename"])
     resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
     return resp
 
@@ -220,31 +254,33 @@ def debug_dom():
 
 
 def start_watcher():
-    watch_dir = os.path.dirname(DOCX_PATH)
+    cfg = get_config()
+    watch_dir = os.path.dirname(cfg["docx_path"])
     if not os.path.isdir(watch_dir):
         print(f"警告: 监听目录不存在，请检查 config.json -> {watch_dir}")
         return None
     observer = Observer()
-    observer.schedule(ResumeHandler(DOCX_PATH), watch_dir, recursive=False)
+    observer.schedule(ResumeHandler(), watch_dir, recursive=False)
     observer.start()
-    print(f"正在监听文件变化: {DOCX_PATH}")
+    print(f"正在监听目录变化: {watch_dir}")
     return observer
 
 
 if __name__ == "__main__":
+    cfg = get_config()
     print(f"配置文件: {CONFIG_PATH}")
-    print(f"监听文档: {DOCX_PATH}")
-    print(f"导出 PDF: {PDF_PATH}")
-    print(f"上传文件名: {UPLOAD_FILENAME}")
+    print(f"监听文档: {cfg['docx_path']}")
+    print(f"导出 PDF: {cfg['pdf_path']}")
+    print(f"上传文件名: {cfg['upload_filename']}")
 
-    if os.path.exists(DOCX_PATH):
-        convert_to_pdf(DOCX_PATH, PDF_PATH)
+    if os.path.exists(cfg["docx_path"]):
+        convert_to_pdf(cfg["docx_path"], cfg["pdf_path"])
     else:
-        print(f"提示: 当前未找到源文件 {DOCX_PATH}，请修改 config.json 后重启。")
+        print(f"提示: 当前未找到源文件 {cfg['docx_path']}，请修改 config.json 后重试。")
 
     observer = start_watcher()
     try:
-        app.run(host=CONFIG["host"], port=CONFIG["port"], threaded=True)
+        app.run(host=cfg["host"], port=cfg["port"], threaded=True)
     except KeyboardInterrupt:
         pass
     finally:
