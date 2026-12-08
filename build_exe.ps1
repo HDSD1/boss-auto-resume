@@ -12,20 +12,38 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 Write-Host "==> 2. Building BossResumeSync.exe..." -ForegroundColor Cyan
-python -m PyInstaller `
-    --noconfirm `
-    --clean `
-    --onefile `
-    --name BossResumeSync `
-    --hidden-import win32com.client `
-    --hidden-import pythoncom `
-    --hidden-import pywintypes `
-    --hidden-import watchdog.observers.read_directory_changes `
-    --hidden-import tkinter `
-    --hidden-import tkinter.filedialog `
-    server.py
+$excludes = @(
+    "PyQt5", "PyQt6", "PySide2", "PySide6", "qtpy", "shiboken6",
+    "matplotlib", "numpy", "scipy", "pandas", "PIL", "cv2", "torch",
+    "IPython", "jupyter", "notebook", "nbformat", "nbconvert", "ipykernel", "zmq", "tornado",
+    "sphinx", "docutils", "babel", "black", "yapf", "pytest",
+    "cryptography", "bcrypt", "lxml", "sqlalchemy", "sqlite3"
+)
+$pyInstallerArgs = @(
+    "-m", "PyInstaller",
+    "--noconfirm",
+    "--clean",
+    "--onefile",
+    "--name", "BossResumeSync",
+    "--hidden-import", "win32com.client",
+    "--hidden-import", "pythoncom",
+    "--hidden-import", "pywintypes",
+    "--hidden-import", "watchdog.observers.read_directory_changes",
+    "--hidden-import", "tkinter",
+    "--hidden-import", "tkinter.filedialog"
+)
+foreach ($mod in $excludes) {
+    $pyInstallerArgs += @("--exclude-module", $mod)
+}
+$pyInstallerArgs += "server.py"
 
-if ($LASTEXITCODE -ne 0) {
+$prevErrPref = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
+python @pyInstallerArgs
+$buildExitCode = $LASTEXITCODE
+$ErrorActionPreference = $prevErrPref
+
+if ($buildExitCode -ne 0) {
     throw "PyInstaller build failed."
 }
 
