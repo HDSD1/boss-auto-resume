@@ -121,17 +121,36 @@
   // 1. 通过 MV3 Background Service Worker 拉取本地最新 PDF
   function fetchLatestResumeFromBackground() {
     return new Promise((resolve, reject) => {
-      chrome.runtime.sendMessage({ action: "FETCH_LATEST_RESUME" }, (res) => {
-        if (chrome.runtime.lastError) {
-          reject(new Error(`插件后台通信失败：${chrome.runtime.lastError.message}`));
+      try {
+        chrome.runtime.sendMessage({ action: "FETCH_LATEST_RESUME" }, (res) => {
+          if (chrome.runtime.lastError) {
+            const msg = chrome.runtime.lastError.message || "";
+            if (msg.includes("Extension context invalidated")) {
+              resolve({ reloading: true });
+              setTimeout(() => location.reload(), 400);
+              return;
+            }
+            reject(new Error(`插件后台通信失败：${msg}`));
+            return;
+          }
+          if (res && res.reloading) {
+            resolve({ reloading: true });
+            return;
+          }
+          if (!res || !res.ok) {
+            reject(new Error((res && res.error) || "拉取本地简历失败"));
+            return;
+          }
+          resolve(res);
+        });
+      } catch (err) {
+        if ((err.message || "").includes("Extension context invalidated")) {
+          resolve({ reloading: true });
+          setTimeout(() => location.reload(), 400);
           return;
         }
-        if (!res || !res.ok) {
-          reject(new Error((res && res.error) || "拉取本地简历失败"));
-          return;
-        }
-        resolve(res);
-      });
+        reject(err);
+      }
     });
   }
 
@@ -378,6 +397,12 @@
 
     try {
       const payload = await fetchLatestResumeFromBackground();
+      if (payload.reloading) {
+        btn.textContent = "正在更新插件...";
+        showToast("检测到插件有更新，正在自动重载并刷新页面...", "info");
+        return;
+      }
+
       const bytes = base64ToUint8Array(payload.base64);
       const file = new File([bytes], payload.filename, { type: payload.mimeType });
 

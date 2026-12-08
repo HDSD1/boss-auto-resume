@@ -243,6 +243,39 @@ def get_resume():
     return resp
 
 
+EXTENSION_DIR = os.path.join(BASE_DIR, "boss-resume-sync")
+EXTENSION_WATCH_EXTS = {".js", ".json", ".css", ".html"}
+
+
+def get_extension_version():
+    """计算插件目录文件的版本指纹，供 Chrome 插件判断是否需要自动重载。"""
+    if not os.path.isdir(EXTENSION_DIR):
+        return None
+    parts = []
+    for root, _dirs, files in os.walk(EXTENSION_DIR):
+        for name in sorted(files):
+            if os.path.splitext(name)[1].lower() not in EXTENSION_WATCH_EXTS:
+                continue
+            full_path = os.path.join(root, name)
+            try:
+                st = os.stat(full_path)
+                rel = os.path.relpath(full_path, EXTENSION_DIR)
+                parts.append(f"{rel}:{st.st_mtime_ns}:{st.st_size}")
+            except OSError:
+                continue
+    return "|".join(parts)
+
+
+@app.route("/extension-version", methods=["GET"])
+def extension_version():
+    version = get_extension_version()
+    if version is None:
+        return jsonify({"error": "插件目录不存在"}), 404
+    resp = jsonify({"version": version})
+    resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    return resp
+
+
 @app.route("/debug-dom", methods=["POST"])
 def debug_dom():
     data = request.get_json(silent=True) or {}
