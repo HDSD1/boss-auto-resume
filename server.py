@@ -6,6 +6,31 @@ import threading
 import time
 from urllib.parse import quote
 
+
+def _run_file_picker_cli(initial_dir):
+    """子进程模式：弹出 Windows 原生文件选择框并将选中路径输出到 stdout（兼容 PyInstaller .exe）。"""
+    import tkinter as tk
+    from tkinter import filedialog
+
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+
+    root = tk.Tk()
+    root.withdraw()
+    root.attributes("-topmost", True)
+    path = filedialog.askopenfilename(
+        title="选择 Word 简历 (.docx)",
+        initialdir=initial_dir if initial_dir and os.path.isdir(initial_dir) else os.path.expanduser("~"),
+        filetypes=[("Word 文档", "*.docx"), ("所有文件", "*.*")],
+    )
+    root.destroy()
+    print(path or "", end="", flush=True)
+
+
+if len(sys.argv) >= 2 and sys.argv[1] == "--pick-file":
+    _run_file_picker_cli(sys.argv[2] if len(sys.argv) >= 3 else "")
+    sys.exit(0)
+
 import pythoncom
 import win32com.client
 from flask import Flask, jsonify, make_response, request, send_file
@@ -13,25 +38,48 @@ from flask_cors import CORS
 from watchdog.events import FileSystemEventHandler
 from watchdog.observers import Observer
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+if getattr(sys, "frozen", False):
+    BASE_DIR = os.path.dirname(os.path.abspath(sys.executable))
+else:
+    BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
 CONFIG_PATH = os.path.join(BASE_DIR, "config.json")
+DEFAULT_CONFIG = {
+    "docx_path": "",
+    "pdf_path": "",
+    "upload_filename": "",
+    "host": "127.0.0.1",
+    "port": 5000,
+}
 
 
 def load_config():
     if not os.path.exists(CONFIG_PATH):
-        raise FileNotFoundError(f"未找到配置文件: {CONFIG_PATH}")
+        with open(CONFIG_PATH, "w", encoding="utf-8") as f:
+            json.dump(DEFAULT_CONFIG, f, ensure_ascii=False, indent=2)
+            f.write("\n")
+
     with open(CONFIG_PATH, "r", encoding="utf-8") as f:
         cfg = json.load(f)
 
-    docx_path = os.path.abspath(cfg["docx_path"])
-    pdf_path = cfg.get("pdf_path")
-    if pdf_path:
-        pdf_path = os.path.abspath(pdf_path)
-    else:
-        stem, _ = os.path.splitext(docx_path)
-        pdf_path = stem + ".pdf"
+    raw_docx = (cfg.get("docx_path") or "").strip()
+    raw_pdf = (cfg.get("pdf_path") or "").strip()
 
-    upload_filename = cfg.get("upload_filename") or os.path.basename(pdf_path)
+    if raw_docx:
+        docx_path = os.path.abspath(raw_docx)
+        if raw_pdf:
+            pdf_path = os.path.abspath(raw_pdf)
+        else:
+            stem, _ = os.path.splitext(docx_path)
+            pdf_path = stem + ".pdf"
+        upload_filename = (cfg.get("upload_filename") or "").strip() or os.path.basename(pdf_path)
+    else:
+        docx_path = ""
+        pdf_path = os.path.abspath(raw_pdf) if raw_pdf else ""
+        upload_filename = (cfg.get("upload_filename") or "").strip() or (
+            os.path.basename(pdf_path) if pdf_path else ""
+        )
+
     host = cfg.get("host", "127.0.0.1")
     port = int(cfg.get("port", 5000))
 
@@ -163,6 +211,8 @@ class ResumeHandler(FileSystemEventHandler):
         if name.startswith("~$"):
             return False
         cfg = get_config()
+        if not cfg["docx_path"]:
+            return False
         target = os.path.normcase(os.path.abspath(cfg["docx_path"]))
         return os.path.normcase(os.path.abspath(path)) == target
 
@@ -195,13 +245,14 @@ class ResumeHandler(FileSystemEventHandler):
 def ensure_latest_pdf(cfg):
     docx_path = cfg["docx_path"]
     pdf_path = cfg["pdf_path"]
-    if not os.path.exists(docx_path):
-        return os.path.exists(pdf_path)
+    if not docx_path or not os.path.exists(docx_path):
+        return bool(pdf_path and os.path.exists(pdf_path))
     need_convert = (
-        not os.path.exists(pdf_path)
+        not pdf_path
+        or not os.path.exists(pdf_path)
         or os.path.getmtime(docx_path) > os.path.getmtime(pdf_path)
     )
-    if need_convert:
+    if need_convert and pdf_path:
         return convert_to_pdf(docx_path, pdf_path)
     return True
 
@@ -209,12 +260,12 @@ def ensure_latest_pdf(cfg):
 @app.route("/health", methods=["GET"])
 def health():
     cfg = get_config()
-    pdf_exists = os.path.exists(cfg["pdf_path"])
+    pdf_exists = bool(cfg["pdf_path"] and os.path.exists(cfg["pdf_path"]))
     return jsonify(
         {
             "status": "ok",
             "docx_path": cfg["docx_path"],
-            "docx_exists": os.path.exists(cfg["docx_path"]),
+            "docx_exists": bool(cfg["docx_path"] and os.path.exists(cfg["docx_path"])),
             "pdf_path": cfg["pdf_path"],
             "pdf_exists": pdf_exists,
             "filename": cfg["upload_filename"],
@@ -226,6 +277,8 @@ def health():
 @app.route("/convert", methods=["POST"])
 def manual_convert():
     cfg = get_config()
+    if not cfg["docx_path"]:
+        return jsonify({"error": "尚未配置 Word 简历路径，请先点击「浏览选择」"}), 400
     ok = convert_to_pdf(cfg["docx_path"], cfg["pdf_path"])
     if not ok:
         return jsonify({"error": "转换失败，请查看服务端控制台日志"}), 500
@@ -235,11 +288,14 @@ def manual_convert():
 @app.route("/latest-resume", methods=["GET"])
 def get_resume():
     cfg = get_config()
+    if not cfg["docx_path"] and not cfg["pdf_path"]:
+        return jsonify({"error": "尚未选择简历文件，请先点击浏览器右上角插件图标选择 .docx 简历"}), 400
+
     ensure_latest_pdf(cfg)
 
     pdf_path = cfg["pdf_path"]
-    if not os.path.exists(pdf_path):
-        return jsonify({"error": f"PDF 不存在: {pdf_path}"}), 404
+    if not pdf_path or not os.path.exists(pdf_path):
+        return jsonify({"error": f"PDF 不存在: {pdf_path or '未配置'}"}), 404
 
     resp = make_response(send_file(pdf_path, mimetype="application/pdf"))
     resp.headers["X-Resume-Filename"] = quote(cfg["upload_filename"])
@@ -302,8 +358,8 @@ def build_config_response(cfg):
         "docx_path": cfg["docx_path"],
         "pdf_path": cfg["pdf_path"],
         "upload_filename": cfg["upload_filename"],
-        "docx_exists": os.path.exists(cfg["docx_path"]),
-        "pdf_exists": os.path.exists(cfg["pdf_path"]),
+        "docx_exists": bool(cfg["docx_path"] and os.path.exists(cfg["docx_path"])),
+        "pdf_exists": bool(cfg["pdf_path"] and os.path.exists(cfg["pdf_path"])),
         "sibling_docx_files": list_sibling_docx_files(cfg["docx_path"]),
     }
 
@@ -371,29 +427,22 @@ def api_update_config():
 
 @app.route("/pick-file", methods=["POST"])
 def api_pick_file():
-    """弹出 Windows 原生文件选择框选择 .docx 简历并返回完整绝对路径。"""
+    """弹出 Windows 原生文件选择框选择 .docx 简历并返回完整绝对路径（同时兼容 .py 与 PyInstaller .exe）。"""
     cfg = get_config()
-    initial_dir = os.path.dirname(cfg["docx_path"])
-    if not os.path.isdir(initial_dir):
+    initial_dir = os.path.dirname(cfg["docx_path"]) if cfg["docx_path"] else ""
+    if not initial_dir or not os.path.isdir(initial_dir):
         initial_dir = os.path.expanduser("~")
 
-    picker_script = (
-        "import sys, tkinter as tk; "
-        "from tkinter import filedialog; "
-        "root = tk.Tk(); root.withdraw(); root.attributes('-topmost', True); "
-        "path = filedialog.askopenfilename("
-        "title='选择 Word 简历 (.docx)', "
-        "initialdir=sys.argv[1], "
-        "filetypes=[('Word 文档', '*.docx'), ('所有文件', '*.*')]"
-        "); "
-        "root.destroy(); "
-        "print(path or '', end='')"
-    )
+    if getattr(sys, "frozen", False):
+        cmd = [sys.executable, "--pick-file", initial_dir]
+    else:
+        cmd = [sys.executable, os.path.abspath(__file__), "--pick-file", initial_dir]
+
     try:
         env = os.environ.copy()
         env["PYTHONIOENCODING"] = "utf-8"
         proc = subprocess.run(
-            [sys.executable, "-c", picker_script, initial_dir],
+            cmd,
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -464,22 +513,28 @@ def ensure_watcher_for_dir(watch_dir):
 
 def start_watcher():
     cfg = get_config()
+    if not cfg["docx_path"]:
+        return None
     return ensure_watcher_for_dir(os.path.dirname(cfg["docx_path"]))
 
 
 if __name__ == "__main__":
     cfg = get_config()
+    print("=" * 52)
+    print("  Boss 直聘简历自动同步服务（免 Python .exe 版）")
+    print("=" * 52)
     print(f"配置文件: {CONFIG_PATH}")
-    print(f"监听文档: {cfg['docx_path']}")
-    print(f"导出 PDF: {cfg['pdf_path']}")
-    print(f"上传文件名: {cfg['upload_filename']}")
 
-    if os.path.exists(cfg["docx_path"]):
+    if cfg["docx_path"] and os.path.exists(cfg["docx_path"]):
+        print(f"监听文档: {cfg['docx_path']}")
+        print(f"导出 PDF: {cfg['pdf_path']}")
+        print(f"上传文件名: {cfg['upload_filename']}")
         convert_to_pdf(cfg["docx_path"], cfg["pdf_path"])
     else:
-        print(f"提示: 当前未找到源文件 {cfg['docx_path']}，请修改 config.json 后重试。")
+        print("尚未选择简历文件：请点击浏览器右上角插件图标，点「浏览选择」指定你的 .docx 简历。")
 
     start_watcher()
+    print(f"本地服务已启动: http://{cfg['host']}:{cfg['port']} （请保持本窗口开启）")
     try:
         app.run(host=cfg["host"], port=cfg["port"], threaded=True)
     except KeyboardInterrupt:
