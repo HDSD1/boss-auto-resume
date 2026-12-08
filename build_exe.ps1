@@ -2,10 +2,13 @@
 $ErrorActionPreference = "Stop"
 
 Write-Host "==> 1. Checking PyInstaller..." -ForegroundColor Cyan
-python -m PyInstaller --version 2>$null
+python -c "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('PyInstaller') else 1)"
 if ($LASTEXITCODE -ne 0) {
     Write-Host "PyInstaller not found. Installing..." -ForegroundColor Yellow
     pip install pyinstaller
+    if ($LASTEXITCODE -ne 0) {
+        throw "Failed to install PyInstaller."
+    }
 }
 
 Write-Host "==> 2. Building BossResumeSync.exe..." -ForegroundColor Cyan
