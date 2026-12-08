@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>Boss直聘简历同步设置</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      width: 390px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+      font-size: 13px;
+      color: #1f2937;
+      background: #f8fafc;
+    }
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 14px;
+      background: #00bebd;
+      color: #fff;
+    }
+    .header h1 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 600;
+    }
+    .badge {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.22);
+    }
+    .badge.ok {
+      background: #059669;
+    }
+    .badge.err {
+      background: #dc2626;
+    }
+    .container {
+      padding: 12px 14px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .section {
+      background: #fff;
+      border: 1px solid #e5e7eb;
+      border-radius: 8px;
+      padding: 10px 12px;
+    }
+    .label-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 6px;
+    }
+    label {
+      font-weight: 600;
+      color: #374151;
+      font-size: 12px;
+    }
+    .hint {
+      font-size: 11px;
+      color: #6b7280;
+    }
+    .input-row {
+      display: flex;
+      gap: 6px;
+    }
+    input[type="text"] {
+      width: 100%;
+      padding: 7px 9px;
+      border: 1px solid #d1d5db;
+      border-radius: 6px;
+      font-size: 12px;
+      color: #111827;
+      outline: none;
+    }
+    input[type="text"]:focus {
+      border-color: #00bebd;
+      box-shadow: 0 0 0 2px rgba(0, 190, 189, 0.15);
+    }
+    button {
+      border: none;
+      border-radius: 6px;
+      padding: 7px 11px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: opacity 0.15s ease;
+    }
+    button:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+    .btn-primary {
+      background: #00bebd;
+      color: #fff;
+    }
+    .btn-secondary {
+      background: #e5e7eb;
+      color: #1f2937;
+    }
+    .btn-pick {
+      background: #0f766e;
+      color: #fff;
+    }
+    .quick-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      max-height: 92px;
+      overflow-y: auto;
+    }
+    .quick-chip {
+      padding: 4px 8px;
+      border-radius: 6px;
+      background: #f1f5f9;
+      border: 1px solid #cbd5e1;
+      color: #334155;
+      font-size: 11.5px;
+      font-weight: 500;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .quick-chip.active {
+      background: #ccfbf1;
+      border-color: #00bebd;
+      color: #0f766e;
+      font-weight: 600;
+    }
+    .field {
+      margin-top: 8px;
+    }
+    .field:first-child {
+      margin-top: 0;
+    }
+    .actions {
+      display: flex;
+      gap: 8px;
+    }
+    .actions button {
+      flex: 1;
+      padding: 9px 12px;
+      font-size: 13px;
+    }
+    .status {
+      min-height: 18px;
+      font-size: 12px;
+      color: #4b5563;
+      word-break: break-all;
+    }
+    .status.ok {
+      color: #059669;
+    }
+    .status.err {
+      color: #dc2626;
+    }
+    details summary {
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 600;
+      color: #4b5563;
+      user-select: none;
+    }
+    .advanced-body {
+      margin-top: 8px;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h1>Boss 简历同步设置</h1>
+    <span id="server-badge" class="badge">连接中...</span>
+  </div>
+
+  <div class="container">
+    <div id="quick-section" class="section" style="display: none;">
+      <div class="label-row">
+        <label>同目录简历快捷切换</label>
+        <span class="hint">点击即切换并保存</span>
+      </div>
+      <div id="quick-list" class="quick-list"></div>
+    </div>
+
+    <div class="section">
+      <div class="field">
+        <div class="label-row">
+          <label for="docx-path">Word 简历路径 (.docx)</label>
+          <span id="file-exist-hint" class="hint"></span>
+        </div>
+        <div class="input-row">
+          <input id="docx-path" type="text" placeholder="例如 D:\desktop\实习\我的简历.docx" />
+          <button id="pick-btn" type="button" class="btn-pick">浏览选择</button>
+        </div>
+      </div>
+
+      <details class="field">
+        <summary>高级选项（留空自动跟随 .docx 同名）</summary>
+        <div class="advanced-body">
+          <div class="field">
+            <div class="label-row">
+              <label for="pdf-path">导出 PDF 路径</label>
+            </div>
+            <input id="pdf-path" type="text" placeholder="留空自动生成同目录同名 .pdf" />
+          </div>
+          <div class="field">
+            <div class="label-row">
+              <label for="upload-filename">上传到 Boss 直聘的文件名</label>
+            </div>
+            <input id="upload-filename" type="text" placeholder="留空自动使用 PDF 文件名" />
+          </div>
+        </div>
+      </details>
+    </div>
+
+    <div class="actions">
+      <button id="save-btn" type="button" class="btn-primary">保存配置</button>
+      <button id="convert-btn" type="button" class="btn-secondary">立即转 PDF</button>
+    </div>
+
+    <div id="status-msg" class="status"></div>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

@@ -1,5 +1,6 @@
 import json
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -62,6 +63,9 @@ app = Flask(__name__)
 CORS(app, expose_headers=["X-Resume-Filename"])
 
 _convert_lock = threading.Lock()
+_watcher_lock = threading.Lock()
+_observer = None
+_watched_dir = None
 
 
 def wait_until_readable(path, retries=15, delay=0.25):
@@ -276,6 +280,151 @@ def extension_version():
     return resp
 
 
+def list_sibling_docx_files(docx_path):
+    folder = os.path.dirname(docx_path) if docx_path else ""
+    if not folder or not os.path.isdir(folder):
+        return []
+    result = []
+    try:
+        for name in sorted(os.listdir(folder)):
+            if name.startswith("~$") or not name.lower().endswith(".docx"):
+                continue
+            full = os.path.join(folder, name)
+            if os.path.isfile(full):
+                result.append({"name": name, "path": full})
+    except OSError:
+        return []
+    return result
+
+
+def build_config_response(cfg):
+    return {
+        "docx_path": cfg["docx_path"],
+        "pdf_path": cfg["pdf_path"],
+        "upload_filename": cfg["upload_filename"],
+        "docx_exists": os.path.exists(cfg["docx_path"]),
+        "pdf_exists": os.path.exists(cfg["pdf_path"]),
+        "sibling_docx_files": list_sibling_docx_files(cfg["docx_path"]),
+    }
+
+
+def save_config(docx_path, pdf_path="", upload_filename=""):
+    docx_abs = os.path.abspath(docx_path.strip().strip('"'))
+    if pdf_path and pdf_path.strip():
+        pdf_abs = os.path.abspath(pdf_path.strip().strip('"'))
+    else:
+        stem, _ = os.path.splitext(docx_abs)
+        pdf_abs = stem + ".pdf"
+
+    final_filename = (upload_filename or "").strip() or os.path.basename(pdf_abs)
+
+    with _config_lock:
+        raw = {}
+        if os.path.exists(CONFIG_PATH):
+            try:
+                with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+                    raw = json.load(f)
+            except Exception:
+                raw = {}
+        raw["docx_path"] = docx_abs
+        raw["pdf_path"] = pdf_abs
+        raw["upload_filename"] = final_filename
+        raw.setdefault("host", "127.0.0.1")
+        raw.setdefault("port", 5000)
+
+        with open(CONFIG_PATH, "w", encoding="utf-8") as f:
+            json.dump(raw, f, ensure_ascii=False, indent=2)
+            f.write("\n")
+
+    cfg = get_config()
+    ensure_watcher_for_dir(os.path.dirname(cfg["docx_path"]))
+    return cfg
+
+
+@app.route("/config", methods=["GET"])
+def api_get_config():
+    cfg = get_config()
+    resp = jsonify(build_config_response(cfg))
+    resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    return resp
+
+
+@app.route("/config", methods=["POST"])
+def api_update_config():
+    data = request.get_json(silent=True) or {}
+    docx_path = (data.get("docx_path") or "").strip()
+    if not docx_path:
+        return jsonify({"error": "docx_path 不能为空"}), 400
+
+    pdf_path = data.get("pdf_path") or ""
+    upload_filename = data.get("upload_filename") or ""
+    cfg = save_config(docx_path, pdf_path, upload_filename)
+
+    if data.get("auto_convert", True) and os.path.exists(cfg["docx_path"]):
+        threading.Thread(
+            target=convert_to_pdf, args=(cfg["docx_path"], cfg["pdf_path"]), daemon=True
+        ).start()
+
+    print(f"[{time.strftime('%H:%M:%S')}] 已更新配置 -> {cfg['docx_path']}")
+    return jsonify(build_config_response(cfg))
+
+
+@app.route("/pick-file", methods=["POST"])
+def api_pick_file():
+    """弹出 Windows 原生文件选择框选择 .docx 简历并返回完整绝对路径。"""
+    cfg = get_config()
+    initial_dir = os.path.dirname(cfg["docx_path"])
+    if not os.path.isdir(initial_dir):
+        initial_dir = os.path.expanduser("~")
+
+    picker_script = (
+        "import sys, tkinter as tk; "
+        "from tkinter import filedialog; "
+        "root = tk.Tk(); root.withdraw(); root.attributes('-topmost', True); "
+        "path = filedialog.askopenfilename("
+        "title='选择 Word 简历 (.docx)', "
+        "initialdir=sys.argv[1], "
+        "filetypes=[('Word 文档', '*.docx'), ('所有文件', '*.*')]"
+        "); "
+        "root.destroy(); "
+        "print(path or '', end='')"
+    )
+    try:
+        env = os.environ.copy()
+        env["PYTHONIOENCODING"] = "utf-8"
+        proc = subprocess.run(
+            [sys.executable, "-c", picker_script, initial_dir],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=120,
+            env=env,
+        )
+        if proc.returncode != 0:
+            err = (proc.stderr or "无法打开系统文件选择框").strip()
+            return jsonify({"error": err}), 500
+        selected = (proc.stdout or "").strip()
+        if not selected:
+            return jsonify({"cancelled": True})
+        selected_abs = os.path.abspath(selected)
+        data = request.get_json(silent=True) or {}
+        if data.get("auto_save", True):
+            new_cfg = save_config(selected_abs)
+            if os.path.exists(new_cfg["docx_path"]):
+                threading.Thread(
+                    target=convert_to_pdf,
+                    args=(new_cfg["docx_path"], new_cfg["pdf_path"]),
+                    daemon=True,
+                ).start()
+            print(f"[{time.strftime('%H:%M:%S')}] 已通过文件选择框切换简历 -> {new_cfg['docx_path']}")
+            return jsonify({"cancelled": False, "path": selected_abs, "config": build_config_response(new_cfg)})
+        return jsonify({"cancelled": False, "path": selected_abs})
+    except subprocess.TimeoutExpired:
+        return jsonify({"cancelled": True, "error": "选择文件超时"}), 408
+    except Exception as e:
+        return jsonify({"error": f"打开文件选择框失败: {e}"}), 500
+
+
 @app.route("/debug-dom", methods=["POST"])
 def debug_dom():
     data = request.get_json(silent=True) or {}
@@ -286,17 +435,36 @@ def debug_dom():
     return jsonify({"status": "ok", "path": out_path})
 
 
-def start_watcher():
-    cfg = get_config()
-    watch_dir = os.path.dirname(cfg["docx_path"])
-    if not os.path.isdir(watch_dir):
+def ensure_watcher_for_dir(watch_dir):
+    global _observer, _watched_dir
+    if not watch_dir or not os.path.isdir(watch_dir):
         print(f"警告: 监听目录不存在，请检查 config.json -> {watch_dir}")
         return None
-    observer = Observer()
-    observer.schedule(ResumeHandler(), watch_dir, recursive=False)
-    observer.start()
-    print(f"正在监听目录变化: {watch_dir}")
-    return observer
+
+    norm_dir = os.path.normcase(os.path.abspath(watch_dir))
+    with _watcher_lock:
+        if _observer is not None and _watched_dir == norm_dir:
+            return _observer
+        if _observer is not None:
+            try:
+                _observer.stop()
+                _observer.join(timeout=2)
+            except Exception:
+                pass
+            _observer = None
+
+        observer = Observer()
+        observer.schedule(ResumeHandler(), watch_dir, recursive=False)
+        observer.start()
+        _observer = observer
+        _watched_dir = norm_dir
+        print(f"正在监听目录变化: {watch_dir}")
+        return _observer
+
+
+def start_watcher():
+    cfg = get_config()
+    return ensure_watcher_for_dir(os.path.dirname(cfg["docx_path"]))
 
 
 if __name__ == "__main__":
@@ -311,13 +479,14 @@ if __name__ == "__main__":
     else:
         print(f"提示: 当前未找到源文件 {cfg['docx_path']}，请修改 config.json 后重试。")
 
-    observer = start_watcher()
+    start_watcher()
     try:
         app.run(host=cfg["host"], port=cfg["port"], threaded=True)
     except KeyboardInterrupt:
         pass
     finally:
-        if observer:
-            observer.stop()
-            observer.join()
+        with _watcher_lock:
+            if _observer is not None:
+                _observer.stop()
+                _observer.join(timeout=2)
         sys.exit(0)
